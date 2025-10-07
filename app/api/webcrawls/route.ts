@@ -25,9 +25,9 @@ export async function POST(req: NextRequest) {
     status: 'pending',
     seeds,
     pagesCrawled: 0,
-    maxPages: Number(body?.maxPages ?? 25),
-    maxDepth: Number(body?.maxDepth ?? 2),
-    sameHostOnly: Boolean(body?.sameHostOnly ?? true),
+    maxPages: body?.maxPages != null ? Number(body.maxPages) : undefined,
+    maxDepth: body?.maxDepth != null ? Number(body.maxDepth) : undefined,
+    sameHostOnly: body?.sameHostOnly != null ? Boolean(body.sameHostOnly) : true,
   };
   const jobsDir = path.join(process.cwd(), 'data', 'jobs');
   if (!fs.existsSync(jobsDir)) fs.mkdirSync(jobsDir, { recursive: true });

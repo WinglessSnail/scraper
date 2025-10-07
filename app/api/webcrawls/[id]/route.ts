@@ -25,8 +25,11 @@ function readLastJsonl(filePath: string, maxLines: number): any[] {
   return out;
 }
 
-export async function GET(_: NextRequest, context: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
+  const url = new URL(req.url);
+  const limitParam = url.searchParams.get('limit');
+  const limit = Math.max(0, Number(limitParam ?? '50')) || 50;
   const jobPath = path.join(process.cwd(), 'data', 'jobs', `${id}.json`);
   if (!fs.existsSync(jobPath)) return NextResponse.json({ error: 'not found' }, { status: 404 });
   const job = JSON.parse(fs.readFileSync(jobPath, 'utf8'));
@@ -36,7 +39,7 @@ export async function GET(_: NextRequest, context: { params: Promise<{ id: strin
       try {
         const domain = new URL(seed).host.replace(/[:/\\]/g, '_');
         const file = path.join(process.cwd(), 'data', 'parsed', domain, `${id}.jsonl`);
-        const recs = readLastJsonl(file, 50);
+        const recs = readLastJsonl(file, limit);
         // normalize shape a bit for UI reuse
         for (const r of recs) {
           pages.push({ url: r.url, title: r.title, source: r.source });

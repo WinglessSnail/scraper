@@ -15,6 +15,11 @@ export interface WebCrawlJob {
   maxPages?: number;
   maxDepth?: number;
   sameHostOnly?: boolean;
+  // optional request tuning
+  requestTimeoutMs?: number;
+  maxRedirects?: number;
+  // optional crawl tuning
+  queueCapMultiplier?: number; // multiplier applied to maxPages when capping queue size
 }
 
 export interface WebCrawlPageRecord {
@@ -82,17 +87,25 @@ function cleanTextFromHtml(html: string): string {
     .trim();
 }
 
-async function fetchHtml(targetUrl: string): Promise<string> {
+async function fetchHtml(
+  targetUrl: string,
+  opts: { timeoutMs: number; maxRedirects: number }
+): Promise<string> {
   const resp = await axios.get(targetUrl, {
     responseType: 'text',
     headers: {
       'user-agent': process.env.CRAWLER_UA || 'ts-web-crawler/0.1 (+https://example.local)',
     },
-    maxRedirects: 5,
-    timeout: 30000,
+    maxRedirects: opts.maxRedirects,
+    timeout: opts.timeoutMs,
     validateStatus: () => true,
   });
   if (resp.status >= 400) throw new Error(`HTTP ${resp.status}`);
+  const contentType = String((resp as any).headers?.['content-type'] || '').toLowerCase();
+  if (!contentType.startsWith('text/html')) {
+    // Skip non-HTML content (e.g., application/pdf, image/*, application/octet-stream)
+    throw new Error(`Unsupported content-type: ${contentType || 'unknown'}`);
+  }
   return resp.data as string;
 }
 
@@ -128,9 +141,27 @@ export async function runWebCrawl(job: WebCrawlJob): Promise<void> {
   job.updatedAt = new Date().toISOString();
   writeFileAtomic(path.join(JOBS_DIR, `${job.id}.json`), JSON.stringify(job, null, 2));
 
-  const maxPages = Number(job.maxPages ?? 25);
-  const maxDepth = Number(job.maxDepth ?? 2);
+  const maxPages = job.maxPages != null ? Number(job.maxPages) : Number.POSITIVE_INFINITY;
+  const maxDepth = job.maxDepth != null ? Number(job.maxDepth) : Number.POSITIVE_INFINITY;
   const sameHostOnly = Boolean(job.sameHostOnly ?? true);
+  const timeoutMs =
+    job.requestTimeoutMs != null
+      ? Number(job.requestTimeoutMs)
+      : process.env.CRAWLER_TIMEOUT_MS
+      ? Number(process.env.CRAWLER_TIMEOUT_MS)
+      : 30000;
+  const redirects =
+    job.maxRedirects != null
+      ? Number(job.maxRedirects)
+      : process.env.CRAWLER_MAX_REDIRECTS
+      ? Number(process.env.CRAWLER_MAX_REDIRECTS)
+      : 5;
+  const queueCapMultiplier =
+    job.queueCapMultiplier != null
+      ? Number(job.queueCapMultiplier)
+      : process.env.CRAWLER_QUEUE_CAP_MULTIPLIER
+      ? Number(process.env.CRAWLER_QUEUE_CAP_MULTIPLIER)
+      : 2;
 
   const seeds = job.seeds.map(s => new URL(s));
   const visited = new Set<string>();
@@ -158,7 +189,7 @@ export async function runWebCrawl(job: WebCrawlJob): Promise<void> {
         job.status = 'stopped';
         break;
       }
-      const html = await fetchHtml(currentUrl);
+      const html = await fetchHtml(currentUrl, { timeoutMs, maxRedirects: redirects });
       // check stop immediately after fetch as well
       if (readJobStatus(job.id) === 'stopped') {
         job.status = 'stopped';
@@ -205,7 +236,8 @@ export async function runWebCrawl(job: WebCrawlJob): Promise<void> {
         });
         for (const l of links) {
           queue.push({ url: l, depth: depth + 1 });
-          if (queue.length > maxPages * 2) break;
+          const cap = Number.isFinite(maxPages) ? maxPages * queueCapMultiplier : Infinity;
+          if (queue.length > cap) break;
         }
       }
     } catch (err: any) {

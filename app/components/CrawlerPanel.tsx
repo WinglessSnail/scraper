@@ -35,7 +35,7 @@ export default function CrawlerPanel() {
   async function poll(id: string) {
     const tick = async () => {
       // Fetch job status and latest parsed records for this job
-      const r = await fetch(`/api/webcrawls/${id}`);
+      const r = await fetch(`/api/webcrawls/${id}?limit=200`);
       const d = await r.json();
       setStatus(d.job.status + (d.job.pagesCrawled != null ? ` (${d.job.pagesCrawled})` : ''));
       setPages(d.pages || []);
@@ -158,7 +158,7 @@ export default function CrawlerPanel() {
             Pages ({pages.length})
           </div>
           <div className="text-xs" style={{ color: 'var(--muted)' }}>
-            Showing latest 50
+            Showing latest 200
           </div>
         </div>
         <div
@@ -171,7 +171,7 @@ export default function CrawlerPanel() {
           }}
         >
           <div className="divide-y" style={{ borderColor: 'var(--panel-border)' }}>
-            {pages.slice(-50).map((p, i) => (
+            {pages.map((p, i) => (
               <div key={i} className="p-4">
                 <div className="font-medium truncate" style={{ color: 'var(--foreground)' }}>
                   {p.title || p.url}
