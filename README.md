@@ -1,36 +1,64 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+## Web Crawler (axios + cheerio) for RAG collection
 
-## Getting Started
+This branch replaces the previous simple crawler with a general-purpose web crawler. It fetches pages, extracts visible text, and writes raw HTML plus structured JSONL for downstream RAG pipelines.
 
-First, run the development server:
+### Features
+
+- BFS crawl from one or more seeds
+- Domain restriction (same-host-only)
+- Raw HTML saved to `data/raw/<domain>/<hash>.html`
+- Parsed records appended to `data/parsed/<domain>/<jobId>.jsonl`
+- Job metadata persisted to `data/jobs/<jobId>.json`
+- Start/Stop via API; UI to trigger and monitor
+
+### Run the app
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000` and use the Web Crawler panel.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### UI
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Enter a seed URL and click Start.
+- Status updates while crawling; the list shows the latest 50 pages for the current job.
+- Click Stop to cancel; the worker cooperatively halts and stops logging/adding records immediately.
 
-## Learn More
+### API
 
-To learn more about Next.js, take a look at the following resources:
+- Create job
+  - POST `/api/webcrawls`
+  - Body:
+    ```json
+    { "seeds": ["https://example.com"], "maxPages": 50, "maxDepth": 2, "sameHostOnly": true }
+    ```
+  - Response: `{ "jobId": "..." }`
+- Get job status + latest records
+  - GET `/api/webcrawls/:id` → `{ job, pages }`
+  - Reads from `data/parsed/<domain>/<jobId>.jsonl`
+- Stop job
+  - POST `/api/webcrawls/:id`
+  - Body: `{ "action": "stop" }`
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Data layout
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `data/raw/<domain>/<hash>.html` – raw HTML per page
+- `data/parsed/<domain>/<jobId>.jsonl` – one record per line: `{ id, url, title, text, timestamp, source, html_path }`
+- `data/jobs/<jobId>.json` – job metadata and progress
 
-## Deploy on Vercel
+### Environment
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- `CRAWLER_UA` – optional custom User-Agent string
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Implementation overview
+
+- `lib/webcrawler.ts`: BFS crawler using axios + cheerio, per-job JSONL, cooperative stop.
+- `app/api/webcrawls/route.ts`: create + start job.
+- `app/api/webcrawls/[id]/route.ts`: fetch job status and stop.
+- `app/components/CrawlerPanel.tsx`: minimal UI to start/stop and stream latest pages.
+
+### Notes
+
+- The crawler is intentionally simple; it can be extended with per-host rate limits, retries/backoff, sitemaps, robots.txt, or RAG preprocessing later.
