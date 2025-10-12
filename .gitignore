@@ -8,6 +8,9 @@ data/parsed/**
 data/jobs/**
 !data/jobs/.gitkeep
 
+data/embedding-status/**
+!data/embedding-status/.gitkeep
+
 # Legacy simple crawler outputs
 data/pages/**
 !data/pages/.gitkeep
