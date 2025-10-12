@@ -35,3 +35,4 @@ export async function POST(req: NextRequest) {
   runWebCrawl(job).catch(() => {});
   return NextResponse.json({ jobId });
 }
+

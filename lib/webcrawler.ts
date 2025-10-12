@@ -115,13 +115,6 @@ function extractTitle(html: string): string | null {
   return t || null;
 }
 
-function idFor(url: string, text: string): string {
-  return crypto
-    .createHash('sha1')
-    .update(url + '\n' + text.slice(0, 512))
-    .digest('hex');
-}
-
 function readJobStatus(
   jobId: string
 ): 'pending' | 'running' | 'completed' | 'failed' | 'stopped' | null {
@@ -202,7 +195,7 @@ export async function runWebCrawl(job: WebCrawlJob): Promise<void> {
       const rawPath = path.join(RAW_DIR, domain, `${base}.html`);
       writeFileAtomic(rawPath, html);
       const record: WebCrawlPageRecord = {
-        id: idFor(currentUrl, text),
+        id: base,
         url: currentUrl,
         title,
         text,
