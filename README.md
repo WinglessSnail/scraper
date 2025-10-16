@@ -9,7 +9,7 @@ A comprehensive web crawling and semantic search platform with a modern web inte
 - **Embeddings**: Mistral AI embeddings with automatic chunking and batch processing
 - **Vector Search**: Qdrant-based semantic search with metadata filtering and hybrid search
 - **Web Interface**: Modern React UI with real-time crawl monitoring and search functionality
-- **Multi-language Support**: Optimized for Persian/Farsi content with Arabic script detection
+- **Multi-language Support**: Optimized for Persian/Farsi content
 - **REST APIs**: Clean endpoints for all operations with comprehensive error handling
 
 ## Quick Start
@@ -69,7 +69,7 @@ POST /api/webcrawls/{jobId}
 
 ### Embeddings
 
-**Process Crawled Data**
+**Process Crawled Data (Background Job)**
 
 ```bash
 POST /api/embeddings
@@ -79,7 +79,17 @@ POST /api/embeddings
 **Check Processing Status**
 
 ```bash
+# Full status check (includes record counts, domains, etc.)
 GET /api/embeddings?jobId=your-job-id
+
+# Status-only check (returns only embeddingStatus for service-to-service communication)
+GET /api/embeddings?jobId=your-job-id&statusOnly=true
+```
+
+**Cancel Processing Job**
+
+```bash
+POST /api/embeddings/{jobId}/cancel
 ```
 
 ### Search
@@ -140,7 +150,24 @@ The system automatically classifies content into:
 
 ## Setup Qdrant
 
-This project uses Qdrant Cloud. The system automatically creates the `webcrawls` collection with proper indexing on first use.
+This project uses Qdrant Cloud. The system automatically handles collection setup:
+
+### **Collection Auto-Creation Protocol**
+
+- **Collection Check**: On first use, checks if `webcrawls` collection exists
+- **Auto-Create**: If not found, automatically creates collection with:
+  - Vector size: 1024 dimensions (Mistral embeddings)
+  - Distance metric: Cosine similarity
+  - On-disk payload storage for efficiency
+- **Index Creation**: Automatically creates metadata indexes for fast filtering:
+  - `job_id` (keyword)
+  - `content_type` (keyword)
+  - `source` (keyword)
+  - `language` (keyword)
+
+### **No Manual Setup Required**
+
+The system handles all collection management automatically - no manual Qdrant configuration needed.
 
 ## Language Support
 
@@ -152,10 +179,48 @@ Optimized for Persian/Farsi content with:
 - HTML entity decoding
 - Duplicate content removal
 
+## Background Job Processing
+
+The embedding processing runs as background jobs with advanced features:
+
+### **Progress Tracking**
+
+- Real-time progress updates every 5 documents processed
+- Visual progress bar showing completion percentage
+- Auto-refresh status every 3 seconds during processing
+
+### **Job Cancellation**
+
+- Cancel long-running embedding jobs at any time
+- Graceful cancellation with proper cleanup
+- Status updates to show cancellation state
+
+### **Enhanced Status Monitoring**
+
+- Detailed job status: `not_started`, `in_progress`, `completed`, `failed`, `cancelled`
+- Progress information: current/total documents and percentage
+- Error reporting with specific failure details
+- Processing time and performance metrics
+
+### **Status File Structure**
+
+```json
+{
+  "status": "in_progress",
+  "startedAt": "2024-01-01T00:00:00Z",
+  "totalRecords": 100,
+  "domains": ["example.com"],
+  "cancelled": false,
+  "progress": { "current": 45, "total": 100, "percentage": 45 }
+}
+```
+
 ## Performance Features
 
 - **Real-time Monitoring**: Live crawl progress with auto-scrolling page list
-- **Batch Processing**: Embeddings processed in configurable batches (default: 32)
+- **Background Processing**: Non-blocking embedding jobs with progress tracking
+- **Batch Processing**: Embeddings processed in configurable batches (default: 10)
+- **Rate Limiting**: Built-in delays and retry logic for API limits
 - **Chunking**: Text split into ~1000 character chunks with 200 character overlap
 - **Memory Efficient**: Streaming processing for large datasets
 - **Error Handling**: Comprehensive error reporting and graceful degradation

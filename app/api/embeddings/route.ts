@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
-import { embedWebCrawlData } from '@/lib/embedService';
+import { embedWebCrawlData, ProgressCallback } from '@/lib/embedService';
 
 const DATA_ROOT = path.join(process.cwd(), 'data');
 const EMBEDDING_STATUS_DIR = path.join(DATA_ROOT, 'embedding-status');
@@ -73,16 +73,31 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No data found' }, { status: 404 });
     }
 
-    // Set status to in_progress
+    // Set status to in_progress with enhanced tracking
     writeEmbeddingStatus(jobId, {
       status: 'in_progress',
       startedAt: new Date().toISOString(),
       totalRecords: records.length,
       domains: [...new Set(records.map(r => r.source))],
+      cancelled: false,
+      progress: { current: 0, total: records.length, percentage: 0 },
     });
 
-    // Process embeddings asynchronously
-    embedWebCrawlData(jobId, records)
+    // Progress callback to update status file
+    const progressCallback: ProgressCallback = (current: number, total: number) => {
+      const percentage = Math.round((current / total) * 100);
+      writeEmbeddingStatus(jobId, {
+        status: 'in_progress',
+        startedAt: existingStatus?.startedAt || new Date().toISOString(),
+        totalRecords: records.length,
+        domains: [...new Set(records.map(r => r.source))],
+        cancelled: false,
+        progress: { current, total, percentage },
+      });
+    };
+
+    // Process embeddings asynchronously with progress tracking
+    embedWebCrawlData(jobId, records, progressCallback)
       .then(result => {
         // Update status to completed
         writeEmbeddingStatus(jobId, {
@@ -97,13 +112,15 @@ export async function POST(request: NextRequest) {
         });
       })
       .catch(error => {
-        // Update status to failed
+        // Update status to failed or cancelled
+        const isCancelled = error.message?.includes('cancelled');
         writeEmbeddingStatus(jobId, {
-          status: 'failed',
+          status: isCancelled ? 'cancelled' : 'failed',
           startedAt: existingStatus?.startedAt || new Date().toISOString(),
           failedAt: new Date().toISOString(),
           totalRecords: records.length,
           domains: [...new Set(records.map(r => r.source))],
+          cancelled: isCancelled,
           error: error.message || 'Processing failed',
         });
       });
@@ -120,7 +137,9 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   try {
-    const jobId = new URL(request.url).searchParams.get('jobId');
+    const url = new URL(request.url);
+    const jobId = url.searchParams.get('jobId');
+    const statusOnly = url.searchParams.get('statusOnly') === 'true';
 
     if (!jobId) {
       return NextResponse.json({ error: 'Job ID required' }, { status: 400 });
@@ -129,6 +148,17 @@ export async function GET(request: NextRequest) {
     // Check embedding status first
     const embeddingStatus = readEmbeddingStatus(jobId);
 
+    // If statusOnly filter is requested, return only embedding status
+    if (statusOnly) {
+      return NextResponse.json({
+        success: true,
+        result: {
+          embeddingStatus: embeddingStatus?.status || 'not_started',
+        },
+      });
+    }
+
+    // Full status check (existing behavior)
     // Count records
     let totalRecords = 0;
     const domains: string[] = [];
@@ -159,18 +189,25 @@ export async function GET(request: NextRequest) {
     if (embeddingStatus) {
       result.embeddingStatus = embeddingStatus.status;
       result.startedAt = embeddingStatus.startedAt;
+      result.cancelled = embeddingStatus.cancelled || false;
+
+      // Add progress information for in-progress jobs
+      if (embeddingStatus.status === 'in_progress' && embeddingStatus.progress) {
+        result.progress = embeddingStatus.progress;
+      }
 
       if (embeddingStatus.status === 'completed') {
         result.completedAt = embeddingStatus.completedAt;
         result.totalChunks = embeddingStatus.totalChunks;
         result.processingTimeMs = embeddingStatus.processingTimeMs;
         result.errors = embeddingStatus.errors;
-      } else if (embeddingStatus.status === 'failed') {
+      } else if (embeddingStatus.status === 'failed' || embeddingStatus.status === 'cancelled') {
         result.failedAt = embeddingStatus.failedAt;
         result.error = embeddingStatus.error;
       }
     } else {
       result.embeddingStatus = 'not_started';
+      result.cancelled = false;
     }
 
     return NextResponse.json({

@@ -5,7 +5,30 @@ import { cleanForEmbedding } from './textProcessing';
 import { classifyContent } from './classifier';
 import { getQdrantVectorStore } from './qdrant';
 
-export async function embedWebCrawlData(jobId: string, pages: any[]) {
+// Progress callback type for tracking embedding progress
+export type ProgressCallback = (current: number, total: number) => void;
+
+// Check if job is cancelled by reading status file
+function isJobCancelled(jobId: string): boolean {
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const statusFile = path.join(process.cwd(), 'data', 'embedding-status', `${jobId}.json`);
+    if (fs.existsSync(statusFile)) {
+      const status = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
+      return status.cancelled === true;
+    }
+  } catch {
+    // If we can't read the status, assume not cancelled
+  }
+  return false;
+}
+
+export async function embedWebCrawlData(
+  jobId: string,
+  pages: any[],
+  onProgress?: ProgressCallback
+) {
   const start = Date.now();
   const vectorStore = await getQdrantVectorStore();
 
@@ -20,7 +43,19 @@ export async function embedWebCrawlData(jobId: string, pages: any[]) {
 
   const docs: Document[] = [];
 
-  for (const page of pages) {
+  // Process pages with progress tracking
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
+
+    // Check for cancellation before processing each page
+    if (isJobCancelled(jobId)) {
+      throw new Error('Job cancelled by user');
+    }
+
+    // Report progress every 5 pages or at the end
+    if (onProgress && (i % 5 === 0 || i === pages.length - 1)) {
+      onProgress(i + 1, pages.length);
+    }
     try {
       const { cleaned, language } = cleanForEmbedding(page.text);
       if (!cleaned || cleaned.length < 50) continue;
@@ -58,6 +93,11 @@ export async function embedWebCrawlData(jobId: string, pages: any[]) {
 
   try {
     for (let i = 0; i < docs.length; i += BATCH_SIZE) {
+      // Check for cancellation before each batch
+      if (isJobCancelled(jobId)) {
+        throw new Error('Job cancelled by user');
+      }
+
       const batch = docs.slice(i, i + BATCH_SIZE);
 
       // Retry logic for rate limiting

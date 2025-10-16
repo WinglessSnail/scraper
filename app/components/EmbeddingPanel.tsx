@@ -13,6 +13,7 @@ export default function EmbeddingPanel() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   async function processEmbeddings() {
     if (!jobId.trim()) return;
@@ -62,9 +63,41 @@ export default function EmbeddingPanel() {
           success: true,
           result: data.result,
         });
+
+        // Update processing state based on status
+        if (data.result.embeddingStatus === 'in_progress') {
+          setProcessing(true);
+        } else {
+          setProcessing(false);
+        }
       }
     } catch (error) {
       console.error('Failed to check status:', error);
+    }
+  }
+
+  async function cancelJob() {
+    if (!jobId.trim()) return;
+
+    setCancelling(true);
+    try {
+      const resp = await fetch(`/api/embeddings/${jobId.trim()}/cancel`, {
+        method: 'POST',
+      });
+
+      const data = await resp.json();
+
+      if (data.success) {
+        setProcessing(false);
+        // Refresh status to show cancellation
+        setTimeout(() => checkStatus(), 1000);
+      } else {
+        console.error('Failed to cancel job:', data.error);
+      }
+    } catch (error) {
+      console.error('Cancel error:', error);
+    } finally {
+      setCancelling(false);
     }
   }
 
@@ -102,8 +135,17 @@ export default function EmbeddingPanel() {
   useEffect(() => {
     if (jobId.trim()) {
       checkStatus();
+
+      // Auto-refresh status every 3 seconds if processing
+      const interval = setInterval(() => {
+        if (processing) {
+          checkStatus();
+        }
+      }, 3000);
+
+      return () => clearInterval(interval);
     }
-  }, [jobId]);
+  }, [jobId, processing]);
 
   return (
     <div className="grid md:grid-cols-2 gap-6 h-[50vh]">
@@ -162,6 +204,35 @@ export default function EmbeddingPanel() {
               )}
               {processing ? 'Processing…' : 'Process'}
             </button>
+
+            {processing && (
+              <button
+                className="px-3 py-2 rounded font-medium border inline-flex items-center gap-2 transition disabled:opacity-50 disabled:cursor-not-allowed hover:bg-red-50 active:translate-y-px text-red-600 border-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                onClick={cancelJob}
+                disabled={cancelling}
+                aria-busy={cancelling}
+              >
+                {cancelling && (
+                  <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                    />
+                    <path
+                      className="opacity-75"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
+                    />
+                  </svg>
+                )}
+                {cancelling ? 'Cancelling…' : 'Cancel'}
+              </button>
+            )}
+
             <button
               className="px-3 py-2 rounded font-medium border inline-flex items-center gap-2 transition disabled:opacity-50 disabled:cursor-not-allowed hover:bg-[color:oklch(0.95_0_0_/0.4)] active:translate-y-px text-[var(--foreground)] border-[var(--panel-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               onClick={checkStatus}
@@ -207,8 +278,29 @@ export default function EmbeddingPanel() {
                     </div>
 
                     {status.result?.embeddingStatus === 'in_progress' && (
-                      <div className="text-xs mt-1">
-                        ⏳ Started: {new Date(status.result.startedAt).toLocaleString()}
+                      <div className="space-y-2">
+                        <div className="text-xs">
+                          ⏳ Started: {new Date(status.result.startedAt).toLocaleString()}
+                        </div>
+
+                        {/* Progress Bar */}
+                        {status.result?.progress && (
+                          <div className="space-y-1">
+                            <div className="flex justify-between text-xs">
+                              <span>
+                                Progress: {status.result.progress.current}/
+                                {status.result.progress.total}
+                              </span>
+                              <span>{status.result.progress.percentage}%</span>
+                            </div>
+                            <div className="w-full bg-gray-200 rounded-full h-2">
+                              <div
+                                className="bg-blue-600 h-2 rounded-full transition-all duration-300"
+                                style={{ width: `${status.result.progress.percentage}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -225,8 +317,14 @@ export default function EmbeddingPanel() {
                       </div>
                     )}
 
-                    {status.result?.embeddingStatus === 'failed' && (
-                      <div className="text-xs text-red-500">❌ Failed: {status.result.error}</div>
+                    {(status.result?.embeddingStatus === 'failed' ||
+                      status.result?.embeddingStatus === 'cancelled') && (
+                      <div className="text-xs text-red-500">
+                        {status.result?.embeddingStatus === 'cancelled'
+                          ? '🚫 Cancelled'
+                          : '❌ Failed'}
+                        : {status.result.error}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -268,7 +366,7 @@ export default function EmbeddingPanel() {
             onKeyDown={e => {
               if (e.key === 'Enter' && !searching) search();
             }}
-            placeholder="طراحی سایت، سئو، خدمات..."
+            placeholder="Search for a job ID or query"
           />
 
           <button
