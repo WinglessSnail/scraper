@@ -3,10 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack",
+    "dev": "npm run docker:dev:up && next dev --turbopack",
     "build": "next build --turbopack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "docker:dev:up": "cd devops && docker compose up -d",
+    "docker:dev:down": "cd devops && docker compose down",
+    "docker:dev:logs": "cd devops && docker compose logs -f",
+    "docker:dev:restart": "cd devops && docker compose restart"
   },
   "dependencies": {
     "react": "19.1.0",
