@@ -19,24 +19,27 @@ yarn install
 yarn dev
 ```
 
-Open `http://localhost:5130` to use the web interface.
+Open `http://localhost:5170` to use the web interface.
 
 The web interface provides:
 
 - **Crawler Panel**: Start/stop crawls, monitor progress in real-time, view crawled pages
-- **Embedding Panel**: Process crawled data into embeddings, check processing status
-- **Search Panel**: Semantic search across processed content with filtering options
+- **Embedding Panel**: Process crawled data into embeddings, check processing status, and perform semantic search
 
 ## Environment Variables
+
+Create a `.env.local` file in the project root with:
 
 ```bash
 # Required
 MISTRAL_API_KEY=your_mistral_api_key
 QDRANT_URL=http://localhost:6333
-QDRANT_API_KEY=your_qdrant_api_key  # optional for Qdrant Cloud
 
 # Optional
 CRAWLER_UA=Custom User Agent
+QDRANT_REST_PORT=6333
+QDRANT_GRPC_PORT=6334
+QDRANT_LOG_LEVEL=INFO
 ```
 
 ## API Endpoints
@@ -101,6 +104,8 @@ POST /api/search
 {
   "query": "web design services",
   "filters": { "job_id": "your-job-id" },
+  "jobId": "your-job-id",
+  "domainName": "example-com",
   "limit": 10
 }
 ```
@@ -108,18 +113,28 @@ POST /api/search
 **Simple Search**
 
 ```bash
-GET /api/search?q=web+design&jobId=your-job-id&limit=10
+GET /api/search?q=web+design&jobId=your-job-id&domainName=example-com&limit=10
 ```
+
+**Search Parameters**:
+
+- `jobId` or `domainName` (required): Either specify the job ID or domain name for collection targeting
+- `filters`: Additional metadata filters (content_type, language, source)
+- `limit`: Maximum results to return (default: 10, max: 50)
 
 ## Data Structure
 
 ```
 data/
 ├── jobs/{jobId}.json                    # Job metadata and status
-├── raw/{domain}/{hash}.html             # Raw HTML files
-├── parsed/{domain}/{jobId}.jsonl        # Processed content chunks
-└── embedding-status/{jobId}.json        # Embedding processing status
+├── raw/{jobFolderName}/{hash}.html       # Raw HTML files (unique folder per job)
+├── parsed/{jobFolderName}/{jobId}.jsonl # Processed content chunks (unique folder per job)
+└── embedding-status/{jobId}.json         # Embedding processing status
 ```
+
+**Job Folder Naming**: Each crawl job gets a unique folder name based on the domain of the first seed URL. If a folder with that name already exists, a number is appended (e.g., `example-com`, `example-com-1`, `example-com-2`).
+
+**Qdrant Collections**: Each embedding job creates its own Qdrant collection named after the domain (e.g., `example-com`, `example-com-1`, `example-com-2`). If a collection with that name already exists, a number is appended.
 
 ## Architecture
 
@@ -129,6 +144,7 @@ data/
 - **`lib/textProcessing.ts`**: Advanced text cleaning and Persian language detection
 - **`lib/mistral.ts`**: Mistral AI embeddings client
 - **`lib/qdrant.ts`**: Qdrant vector store client
+- **`lib/utils.ts`**: Utility functions for unique folder/collection naming
 - **`app/components/CrawlerPanel.tsx`**: Real-time crawl monitoring UI
 - **`app/components/EmbeddingPanel.tsx`**: Embedding processing and search UI
 
@@ -148,13 +164,56 @@ The system automatically classifies content into:
 - `directory` - Directory/listing pages
 - `other` - Everything else
 
+## Development Environment
+
+This project uses Docker Compose for local development with Qdrant vector database.
+
+### Docker Services
+
+The development environment includes:
+
+- **Qdrant Vector Database**
+  - REST API: http://localhost:6333
+  - gRPC API: localhost:6334
+  - Web UI Dashboard: http://localhost:6333/dashboard
+
+### Docker Commands
+
+```bash
+# Start development environment (Docker + Next.js)
+yarn dev
+
+# Docker services only
+yarn docker:dev:up
+
+# Stop services
+yarn docker:dev:down
+
+# View logs
+yarn docker:dev:logs
+
+# Restart services
+yarn docker:dev:restart
+```
+
+### Data Persistence
+
+Qdrant data is persisted in `devops/data/qdrant/` directory. To reset the database:
+
+```bash
+yarn docker:dev:down
+rm -rf devops/data/
+yarn docker:dev:up
+```
+
 ## Setup Qdrant
 
-This project uses Qdrant Cloud. The system automatically handles collection setup:
+The system automatically handles collection setup with job-specific collections:
 
 ### **Collection Auto-Creation Protocol**
 
-- **Collection Check**: On first use, checks if `webcrawls` collection exists
+- **Job-Specific Collections**: Each embedding job creates its own collection named after the domain (e.g., `example-com`, `example-com-1`)
+- **Collection Check**: On first use, checks if the domain-specific collection exists
 - **Auto-Create**: If not found, automatically creates collection with:
   - Vector size: 1024 dimensions (Mistral embeddings)
   - Distance metric: Cosine similarity
@@ -164,10 +223,11 @@ This project uses Qdrant Cloud. The system automatically handles collection setu
   - `content_type` (keyword)
   - `source` (keyword)
   - `language` (keyword)
+- **Unique Naming**: If a collection name already exists, a number is appended (e.g., `example-com`, `example-com-1`)
 
 ### **No Manual Setup Required**
 
-The system handles all collection management automatically - no manual Qdrant configuration needed.
+The system handles all collection management automatically - no manual Qdrant configuration needed. Each job's embeddings are stored in separate collections for better organization and isolation.
 
 ## Language Support
 
@@ -224,3 +284,42 @@ The embedding processing runs as background jobs with advanced features:
 - **Chunking**: Text split into ~1000 character chunks with 200 character overlap
 - **Memory Efficient**: Streaming processing for large datasets
 - **Error Handling**: Comprehensive error reporting and graceful degradation
+
+## Troubleshooting
+
+### Port Already in Use
+
+If ports 6333 or 6334 are already in use, you can change them in your `.env.local` file:
+
+```env
+QDRANT_REST_PORT=7333
+QDRANT_GRPC_PORT=7334
+```
+
+### Container Won't Start
+
+Check the logs:
+
+```bash
+yarn docker:dev:logs
+```
+
+### Reset Everything
+
+To completely reset the development environment:
+
+```bash
+yarn docker:dev:down
+rm -rf devops/data/
+yarn docker:dev:up
+```
+
+### Health Checks
+
+The Qdrant service includes health checks. You can verify the service is healthy:
+
+```bash
+cd devops && docker compose ps
+```
+
+Look for "healthy" status in the output.
