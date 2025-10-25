@@ -27,9 +27,12 @@ function readEmbeddingStatus(jobId: string): any {
   return null;
 }
 
-export async function POST(request: NextRequest, { params }: { params: { jobId: string } }) {
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ jobId: string }> }
+) {
   try {
-    const { jobId } = params;
+    const { jobId } = await params;
 
     if (!jobId) {
       return NextResponse.json({ error: 'Job ID required' }, { status: 400 });

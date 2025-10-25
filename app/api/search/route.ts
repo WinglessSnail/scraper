@@ -12,7 +12,7 @@ async function getAvailableCollections() {
     const collections = await client.getCollections();
     return collections.collections.map(c => ({
       name: c.name,
-      pointsCount: c.points_count || 0,
+      pointsCount: (c as any).points_count || 0,
     }));
   } catch (error) {
     console.error('Error getting collections:', error);
@@ -82,7 +82,10 @@ export async function POST(request: NextRequest) {
     console.error('Search error:', error);
 
     // Handle specific error types
-    if (error.message?.includes('Either jobId or domainName must be provided')) {
+    if (
+      error instanceof Error &&
+      error.message?.includes('Either jobId or domainName must be provided')
+    ) {
       return NextResponse.json(
         {
           error: 'Either jobId or domainName must be provided for search',
@@ -92,7 +95,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (error.message?.includes('Could not find collection')) {
+    if (error instanceof Error && error.message?.includes('Could not find collection')) {
       return NextResponse.json(
         {
           error: 'Collection not found',
@@ -159,7 +162,10 @@ export async function GET(request: NextRequest) {
     console.error('Search error:', error);
 
     // Handle specific error types
-    if (error.message?.includes('Either jobId or domainName must be provided')) {
+    if (
+      error instanceof Error &&
+      error.message?.includes('Either jobId or domainName must be provided')
+    ) {
       return NextResponse.json(
         {
           error: 'Either jobId or domainName must be provided for search',
@@ -169,7 +175,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    if (error.message?.includes('Could not find collection')) {
+    if (error instanceof Error && error.message?.includes('Could not find collection')) {
       return NextResponse.json(
         {
           error: 'Collection not found',

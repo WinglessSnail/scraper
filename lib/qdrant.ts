@@ -34,7 +34,8 @@ export async function getExistingUrlsFromCollection(collectionName: string): Pro
         }
       });
 
-      nextPageOffset = result.next_page_offset;
+      nextPageOffset =
+        typeof result.next_page_offset === 'string' ? result.next_page_offset : undefined;
     } while (nextPageOffset);
 
     console.log(`Found ${urls.size} existing URLs in collection ${collectionName}`);
@@ -50,7 +51,7 @@ export async function getExistingUrlsFromCollection(collectionName: string): Pro
  */
 export async function deletePointsByUrl(collectionName: string, urls: string[]): Promise<void> {
   try {
-    const pointsToDelete = [];
+    const pointsToDelete: string[] = [];
 
     for (const url of urls) {
       const result = await client.scroll(collectionName, {
@@ -62,7 +63,7 @@ export async function deletePointsByUrl(collectionName: string, urls: string[]):
       });
 
       result.points.forEach(point => {
-        pointsToDelete.push(point.id);
+        pointsToDelete.push(String(point.id));
       });
     }
 
@@ -97,10 +98,11 @@ export async function getPointsByJobId(collectionName: string, jobId: string): P
       });
 
       result.points.forEach(point => {
-        pointIds.push(point.id);
+        pointIds.push(String(point.id));
       });
 
-      nextPageOffset = result.next_page_offset;
+      nextPageOffset =
+        typeof result.next_page_offset === 'string' ? result.next_page_offset : undefined;
     } while (nextPageOffset);
 
     return pointIds;
@@ -164,7 +166,7 @@ export async function getQdrantVectorStore(collectionName: string) {
   // Force indexing to ensure vectors are searchable immediately
   try {
     await client.updateCollection(finalCollectionName, {
-      optimizer_config: {
+      optimizers_config: {
         indexing_threshold: 0, // Force indexing immediately
       },
       hnsw_config: {
