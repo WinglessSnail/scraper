@@ -14,20 +14,18 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   const job = JSON.parse(fs.readFileSync(jobPath, 'utf8'));
   const pages: any[] = [];
 
-  for (const seed of job.seeds || []) {
-    try {
-      const domain = new URL(seed).host.replace(/[:/\\]/g, '_');
-      const file = path.join(process.cwd(), 'data', 'parsed', domain, `${id}.jsonl`);
-      if (fs.existsSync(file)) {
-        const lines = fs.readFileSync(file, 'utf8').trim().split('\n').slice(-limit);
-        for (const line of lines) {
-          try {
-            const page = JSON.parse(line);
-            pages.push({ url: page.url, title: page.title, source: page.source });
-          } catch {}
-        }
-      }
-    } catch {}
+  // Use the job's folderName if available, otherwise fall back to domain-based naming
+  const folderName = job.folderName || new URL(job.seeds[0]).host.replace(/[:/\\]/g, '_');
+  const file = path.join(process.cwd(), 'data', 'parsed', folderName, `${id}.jsonl`);
+
+  if (fs.existsSync(file)) {
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n').slice(-limit);
+    for (const line of lines) {
+      try {
+        const page = JSON.parse(line);
+        pages.push({ url: page.url, title: page.title, source: page.source });
+      } catch {}
+    }
   }
 
   return NextResponse.json({ job, pages });

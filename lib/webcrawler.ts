@@ -3,6 +3,7 @@ import * as cheerio from 'cheerio';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { generateUniqueFolderName, extractDomainName } from './utils';
 
 export interface WebCrawlJob {
   id: string;
@@ -15,6 +16,7 @@ export interface WebCrawlJob {
   maxPages?: number;
   maxDepth?: number;
   sameHostOnly?: boolean;
+  folderName?: string; // Unique folder name for this job
   // optional request tuning
   requestTimeoutMs?: number;
   maxRedirects?: number;
@@ -130,6 +132,13 @@ function readJobStatus(
 export async function runWebCrawl(job: WebCrawlJob): Promise<void> {
   ensureDir(RAW_DIR);
   ensureDir(PARSED_DIR);
+
+  // Generate unique folder name for this job if not already set
+  if (!job.folderName) {
+    const domainName = extractDomainName(job.seeds[0]);
+    job.folderName = generateUniqueFolderName(domainName, RAW_DIR);
+  }
+
   job.status = 'running';
   job.updatedAt = new Date().toISOString();
   writeFileAtomic(path.join(JOBS_DIR, `${job.id}.json`), JSON.stringify(job, null, 2));
@@ -192,7 +201,7 @@ export async function runWebCrawl(job: WebCrawlJob): Promise<void> {
       const title = extractTitle(html);
       const domain = domainFromUrl(currentUrl);
       const base = crypto.createHash('sha1').update(currentUrl).digest('hex').slice(0, 16);
-      const rawPath = path.join(RAW_DIR, domain, `${base}.html`);
+      const rawPath = path.join(RAW_DIR, job.folderName!, `${base}.html`);
       writeFileAtomic(rawPath, html);
       const record: WebCrawlPageRecord = {
         id: base,
@@ -203,7 +212,7 @@ export async function runWebCrawl(job: WebCrawlJob): Promise<void> {
         source: domain,
         html_path: path.relative(process.cwd(), rawPath),
       };
-      const out = path.join(PARSED_DIR, domain, `${job.id}.jsonl`);
+      const out = path.join(PARSED_DIR, job.folderName!, `${job.id}.jsonl`);
       if (readJobStatus(job.id) !== 'stopped') appendJsonl(out, record);
       job.pagesCrawled += 1;
       job.updatedAt = new Date().toISOString();
